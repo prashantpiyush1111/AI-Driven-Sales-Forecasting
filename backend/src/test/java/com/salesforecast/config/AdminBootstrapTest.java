@@ -33,45 +33,80 @@ class AdminBootstrapTest {
     private AdminBootstrap bootstrap(String profile, String password) {
         MockEnvironment env = new MockEnvironment();
         env.setActiveProfiles(profile);
-        return new AdminBootstrap(userRepository, passwordEncoder, env,
-                "admin", "admin@salesforecast.com", password);
+
+        return new AdminBootstrap(
+                userRepository,
+                passwordEncoder,
+                env,
+                "admin",
+                "admin@salesforecast.com",
+                password);
     }
 
     private static User seededAdmin() {
-        User u = new User();
-        u.setUsername("admin");
-        u.setPassword(AdminBootstrap.SEEDED_PASSWORD_HASH);
-        u.setRole("ADMIN");
-        return u;
+        User user = new User();
+        user.setUsername("admin");
+        user.setPassword(AdminBootstrap.SEEDED_PASSWORD_HASH);
+        user.setRole("ADMIN");
+        return user;
     }
 
     @Test
-    @DisplayName("ADMIN_PASSWORD set: resets the existing admin's password and keeps role ADMIN")
+    @DisplayName("ADMIN_PASSWORD resets existing admin password")
     void resetsExistingAdmin() {
-        when(userRepository.findByUsername("admin")).thenReturn(Optional.of(seededAdmin()));
-        when(passwordEncoder.encode("NewStrongPass1")).thenReturn("hashed-new");
+        when(userRepository.findByUsername("admin"))
+                .thenReturn(Optional.of(seededAdmin()));
+
+        when(passwordEncoder.encode("NewStrongPass1"))
+                .thenReturn("hashed-new");
 
         bootstrap("prod", "NewStrongPass1").run(null);
 
         ArgumentCaptor<User> captor = ArgumentCaptor.forClass(User.class);
         verify(userRepository).save(captor.capture());
+
         assertThat(captor.getValue().getPassword()).isEqualTo("hashed-new");
         assertThat(captor.getValue().getRole()).isEqualTo("ADMIN");
     }
 
     @Test
-    @DisplayName("ADMIN_PASSWORD set and no admin yet: creates one")
+    @DisplayName("ADMIN_PASSWORD creates admin when account is missing")
     void createsAdminWhenMissing() {
-        when(userRepository.findByUsername("admin")).thenReturn(Optional.empty());
-        when(passwordEncoder.encode("NewStrongPass1")).thenReturn("hashed-new");
+        when(userRepository.findByUsername("admin"))
+                .thenReturn(Optional.empty());
+
+        when(passwordEncoder.encode("NewStrongPass1"))
+                .thenReturn("hashed-new");
 
         bootstrap("dev", "NewStrongPass1").run(null);
 
         ArgumentCaptor<User> captor = ArgumentCaptor.forClass(User.class);
         verify(userRepository).save(captor.capture());
+
         assertThat(captor.getValue().getUsername()).isEqualTo("admin");
-        assertThat(captor.getValue().getEmail()).isEqualTo("admin@salesforecast.com");
+        assertThat(captor.getValue().getEmail())
+                .isEqualTo("admin@salesforecast.com");
         assertThat(captor.getValue().getRole()).isEqualTo("ADMIN");
+        assertThat(captor.getValue().getPassword()).isEqualTo("hashed-new");
+    }
+
+    @Test
+    @DisplayName("ADMIN_PASSWORD cannot promote an existing USER account")
+    void rejectsExistingNonAdminAccount() {
+        User existingUser = new User();
+        existingUser.setUsername("admin");
+        existingUser.setEmail("admin@salesforecast.com");
+        existingUser.setRole("USER");
+
+        when(userRepository.findByUsername("admin"))
+                .thenReturn(Optional.of(existingUser));
+
+        assertThatThrownBy(
+                () -> bootstrap("prod", "NewStrongPass1").run(null))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("non-admin account");
+
+        verify(userRepository, never()).save(any());
     }
 
     @Test
@@ -85,9 +120,10 @@ class AdminBootstrapTest {
     }
 
     @Test
-    @DisplayName("prod + seeded password still in place + no ADMIN_PASSWORD -> startup fails")
+    @DisplayName("Production fails when seeded password remains")
     void prodFailsOnSeededPassword() {
-        when(userRepository.findByUsername("admin")).thenReturn(Optional.of(seededAdmin()));
+        when(userRepository.findByUsername("admin"))
+                .thenReturn(Optional.of(seededAdmin()));
 
         assertThatThrownBy(() -> bootstrap("prod", "").run(null))
                 .isInstanceOf(IllegalStateException.class)
@@ -95,21 +131,27 @@ class AdminBootstrapTest {
     }
 
     @Test
-    @DisplayName("dev + seeded password -> only a warning")
+    @DisplayName("Development only warns when seeded password remains")
     void devOnlyWarns() {
-        when(userRepository.findByUsername("admin")).thenReturn(Optional.of(seededAdmin()));
+        when(userRepository.findByUsername("admin"))
+                .thenReturn(Optional.of(seededAdmin()));
 
-        assertThatCode(() -> bootstrap("dev", "").run(null)).doesNotThrowAnyException();
+        assertThatCode(() -> bootstrap("dev", "").run(null))
+                .doesNotThrowAnyException();
+
         verify(userRepository, never()).save(any());
     }
 
     @Test
-    @DisplayName("prod + password already changed -> starts normally")
+    @DisplayName("Production starts when admin password is already changed")
     void prodOkWhenPasswordChanged() {
         User changed = seededAdmin();
         changed.setPassword("$2a$10$somethingElse");
-        when(userRepository.findByUsername("admin")).thenReturn(Optional.of(changed));
 
-        assertThatCode(() -> bootstrap("prod", "").run(null)).doesNotThrowAnyException();
+        when(userRepository.findByUsername("admin"))
+                .thenReturn(Optional.of(changed));
+
+        assertThatCode(() -> bootstrap("prod", "").run(null))
+                .doesNotThrowAnyException();
     }
 }
