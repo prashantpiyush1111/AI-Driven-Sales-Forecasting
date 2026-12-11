@@ -38,12 +38,14 @@ public class AdminBootstrap implements ApplicationRunner {
     private final String email;
     private final String password;
 
-    public AdminBootstrap(UserRepository userRepository,
-                          PasswordEncoder passwordEncoder,
-                          Environment environment,
-                          @Value("${bootstrap.admin.username:admin}") String username,
-                          @Value("${bootstrap.admin.email:admin@salesforecast.com}") String email,
-                          @Value("${bootstrap.admin.password:}") String password) {
+    public AdminBootstrap(
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            Environment environment,
+            @Value("${bootstrap.admin.username:admin}") String username,
+            @Value("${bootstrap.admin.email:admin@salesforecast.com}") String email,
+            @Value("${bootstrap.admin.password:}") String password) {
+
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.environment = environment;
@@ -58,39 +60,55 @@ public class AdminBootstrap implements ApplicationRunner {
             applyConfiguredPassword();
             return;
         }
+
         checkSeededPassword();
     }
 
     private void applyConfiguredPassword() {
         if (password.length() < MIN_PASSWORD_LENGTH) {
             throw new IllegalStateException(
-                    "ADMIN_PASSWORD must be at least " + MIN_PASSWORD_LENGTH + " characters");
+                    "ADMIN_PASSWORD must be at least "
+                            + MIN_PASSWORD_LENGTH + " characters");
         }
-        User admin = userRepository.findByUsername(username).orElseGet(() -> {
-            User created = new User();
-            created.setUsername(username);
-            created.setEmail(email);
-            return created;
-        });
+
+        User admin = userRepository.findByUsername(username).orElse(null);
+
+        if (admin == null) {
+            admin = new User();
+            admin.setUsername(username);
+            admin.setEmail(email);
+            admin.setRole("ADMIN");
+        } else if (!"ADMIN".equalsIgnoreCase(admin.getRole())) {
+            throw new IllegalStateException(
+                    "Configured administrator username already belongs "
+                            + "to a non-admin account. Choose a different ADMIN_USERNAME.");
+        }
+
         admin.setPassword(passwordEncoder.encode(password));
-        admin.setRole("ADMIN");
         userRepository.save(admin);
+
         log.info("Administrator '{}' is configured from ADMIN_PASSWORD", username);
     }
 
     private void checkSeededPassword() {
         boolean stillSeeded = userRepository.findByUsername(username)
-                .map(u -> SEEDED_PASSWORD_HASH.equals(u.getPassword()))
+                .map(user -> SEEDED_PASSWORD_HASH.equals(user.getPassword()))
                 .orElse(false);
+
         if (!stillSeeded) {
             return;
         }
+
         if (environment.acceptsProfiles(Profiles.of("prod"))) {
             throw new IllegalStateException(
                     "User '" + username + "' still has the default seeded password. "
-                            + "Set ADMIN_PASSWORD (min " + MIN_PASSWORD_LENGTH + " chars) to replace it.");
+                            + "Set ADMIN_PASSWORD (min "
+                            + MIN_PASSWORD_LENGTH + " chars) to replace it.");
         }
-        log.warn("User '{}' still has the default seeded password. Set ADMIN_PASSWORD before deploying.",
+
+        log.warn(
+                "User '{}' still has the default seeded password. "
+                        + "Set ADMIN_PASSWORD before deploying.",
                 username);
     }
 }
